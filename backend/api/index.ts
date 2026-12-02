@@ -1,4 +1,5 @@
-import 'dotenv/config';
+import * as fs from 'fs';
+import * as path from 'path';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from '../src/app.module';
@@ -11,6 +12,14 @@ const server = express();
 let bootstrapPromise: Promise<void> | null = null;
 
 const createNestServer = async (expressInstance: Express) => {
+  if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {
+    try {
+      await import('dotenv/config');
+    } catch {
+      // Ignore if dotenv is omitted from serverless bundle
+    }
+  }
+
   const app = await NestFactory.create(
     AppModule,
     new ExpressAdapter(expressInstance),

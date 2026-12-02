@@ -1,4 +1,5 @@
-import 'dotenv/config';
+import * as fs from 'fs';
+import * as path from 'path';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { ValidationPipe, Logger } from '@nestjs/common';
@@ -6,6 +7,14 @@ import helmet from 'helmet';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 
 async function bootstrap() {
+  if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {
+    try {
+      await import('dotenv/config');
+    } catch {
+      // Ignore if dotenv is omitted from serverless bundle
+    }
+  }
+
   const logger = new Logger('Bootstrap');
 
   // Environment Validation
