@@ -20,13 +20,29 @@ async function bootstrap() {
 
   const app = await NestFactory.create(AppModule, { rawBody: true });
 
+  // Strip /_/backend prefix when routed via Vercel Services rewrites
+  app.use(
+    (
+      req: { url: string; originalUrl?: string },
+      _res: unknown,
+      next: () => void,
+    ) => {
+      if (req.url && req.url.startsWith('/_/backend')) {
+        req.url = req.url.slice('/_/backend'.length) || '/';
+      }
+      next();
+    },
+  );
+
   // Error Handling
   app.useGlobalFilters(new AllExceptionsFilter());
 
   // Security Hardening
   app.use(helmet());
   app.enableCors({
-    origin: process.env.CORS_ORIGIN || '*', // In production, replace with specific domain
+    origin:
+      process.env.CORS_ORIGIN?.split(',').map((origin) => origin.trim()) ||
+      true,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
     credentials: true,
   });
@@ -48,4 +64,4 @@ async function bootstrap() {
 
   logger.log(`Application is running on: http://localhost:${port}`);
 }
-bootstrap();
+void bootstrap();

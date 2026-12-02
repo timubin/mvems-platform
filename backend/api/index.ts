@@ -37,6 +37,9 @@ const createNestServer = async (expressInstance: Express) => {
 bootstrapPromise = createNestServer(server);
 
 export default async function handler(req: Request, res: Response) {
+  if (req.url && req.url.startsWith('/_/backend')) {
+    req.url = req.url.slice('/_/backend'.length) || '/';
+  }
   await bootstrapPromise;
   return server(req, res);
 }
