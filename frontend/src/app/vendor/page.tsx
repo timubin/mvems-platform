@@ -1,184 +1,395 @@
-import React from 'react';
-import { Store, MapPin, Globe, Mail, Phone, ChevronRight, CheckCircle2, Search } from 'lucide-react';
+"use client";
+
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Store,
+  MapPin,
+  ChevronRight,
+  CheckCircle2,
+  Search,
+  Loader2,
+  Calendar,
+} from 'lucide-react';
 import Link from 'next/link';
+import apiClient from '@/lib/api-client';
+import { useAuth } from '@/context/AuthContext';
+import toast from 'react-hot-toast';
+import { AxiosError } from 'axios';
+import { useRouter } from 'next/navigation';
+
+interface OpenBooth {
+  id: string;
+  name: string;
+  description?: string | null;
+  rentalFee: number;
+  isAssigned: boolean;
+}
+
+interface VendorCallEvent {
+  id: string;
+  title: string;
+  slug: string;
+  venueName?: string | null;
+  startDatetime: string;
+  organizer?: {
+    fullName: string;
+    businessName?: string | null;
+  };
+  booths: OpenBooth[];
+}
 
 export default function VendorStorefrontPage() {
+  const { user } = useAuth();
+  const router = useRouter();
+  const [events, setEvents] = useState<VendorCallEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+
+  const [selectedEventId, setSelectedEventId] = useState('');
+  const [selectedBoothId, setSelectedBoothId] = useState('');
+  const [businessName, setBusinessName] = useState('');
+  const [category, setCategory] = useState('Technology');
+  const [requirements, setRequirements] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadCalls = useCallback(async () => {
+    try {
+      const res = await apiClient.get<VendorCallEvent[]>('/vendor/calls');
+      setEvents(res.data);
+      if (res.data.length > 0) {
+        setSelectedEventId(res.data[0].id);
+      }
+    } catch {
+      toast.error('Failed to load open vendor calls');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCalls();
+  }, [loadCalls]);
+
+  useEffect(() => {
+    if (user?.businessName && !businessName) {
+      setBusinessName(user.businessName);
+    }
+  }, [user, businessName]);
+
+  const filteredEvents = events.filter((ev) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      ev.title.toLowerCase().includes(q) ||
+      (ev.venueName || '').toLowerCase().includes(q)
+    );
+  });
+
+  const handleApply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) {
+      toast.error('Please sign in with a Vendor account to apply');
+      router.push('/login');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await apiClient.post('/vendor/apply', {
+        eventId: selectedEventId,
+        boothId: selectedBoothId || undefined,
+        businessName: businessName.trim() || undefined,
+        category,
+        boothRequirements: requirements.trim() || undefined,
+      });
+      toast.success('Vendor booth application submitted!');
+      setRequirements('');
+      setSelectedBoothId('');
+      router.push('/dashboard/vendor');
+    } catch (err) {
+      const msg =
+        (err as AxiosError<{ message?: string }>).response?.data?.message ||
+        'Could not submit application';
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-neutral-950 text-white selection:bg-cyan-500/30 pb-20">
-      {/* Navigation */}
-      <nav className="border-b border-white/5 bg-neutral-950 sticky top-0 z-50 backdrop-blur-xl bg-neutral-950/80">
+      <nav className="border-b border-white/5 bg-neutral-950/80 sticky top-0 z-50 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-          <Link href="/" className="text-xl font-bold tracking-tighter bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 to-cyan-400">
+          <Link
+            href="/"
+            className="text-xl font-bold tracking-tighter bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 to-cyan-400"
+          >
             MVEMS
           </Link>
-          <div className="flex gap-6 text-sm font-medium">
-            <Link href="/dashboard" className="text-neutral-400 hover:text-white transition-colors">Dashboard</Link>
-            <span className="text-cyan-400">Vendor Hub</span>
+          <div className="flex gap-6 text-sm font-medium items-center">
+            <Link
+              href="/events"
+              className="text-neutral-400 hover:text-white transition-colors"
+            >
+              Events
+            </Link>
+            <Link
+              href="/dashboard"
+              className="text-neutral-400 hover:text-white transition-colors"
+            >
+              Dashboard
+            </Link>
+            <span className="text-cyan-400 font-bold">Vendor Hub</span>
           </div>
         </div>
       </nav>
 
-      {/* Vendor Profile Header (Storefront) */}
-      <header className="relative pt-20 pb-16 overflow-hidden border-b border-white/5 bg-neutral-900/20">
-        <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1557804506-669a67965ba0?w=1600&q=80')] bg-cover bg-center opacity-10" />
-        <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 to-transparent" />
-        
-        <div className="max-w-6xl mx-auto px-6 relative z-10 flex flex-col md:flex-row items-start md:items-end gap-8">
-          <div className="w-32 h-32 rounded-3xl overflow-hidden border-4 border-neutral-950 shadow-2xl bg-white flex items-center justify-center flex-shrink-0">
-            {/* Vendor Logo placeholder */}
-            <div className="text-5xl font-black text-indigo-600 tracking-tighter">NXT</div>
-          </div>
-          
-          <div className="flex-1">
-            <div className="flex items-center gap-3 mb-2">
-              <span className="px-3 py-1 bg-cyan-500/10 text-cyan-400 text-xs font-semibold rounded-full border border-cyan-500/20">Premium Sponsor</span>
-              <span className="flex items-center text-xs text-neutral-400 gap-1"><MapPin size={12}/> San Francisco, CA</span>
-            </div>
-            <h1 className="text-4xl md:text-5xl font-bold tracking-tight mb-4 text-white">NXT Innovations</h1>
-            <p className="text-lg text-neutral-400 max-w-2xl leading-relaxed">
-              We build next-generation hardware solutions for AI developers. Discover our latest edge-computing devices at our upcoming event booths.
-            </p>
-          </div>
-          
-          <div className="flex flex-col gap-3 w-full md:w-auto">
-            <button className="bg-white hover:bg-neutral-200 text-black px-6 py-3 rounded-xl font-semibold transition-colors flex items-center justify-center gap-2">
-              <Globe size={18} /> Visit Website
-            </button>
-            <div className="flex gap-3">
-              <button className="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 text-white px-4 py-3 rounded-xl transition-colors flex items-center justify-center">
-                <Mail size={18} />
-              </button>
-              <button className="flex-1 bg-white/5 hover:bg-white/10 border border-white/10 text-white px-4 py-3 rounded-xl transition-colors flex items-center justify-center">
-                <Phone size={18} />
-              </button>
-            </div>
-          </div>
+      <header className="relative pt-16 pb-12 border-b border-white/5 bg-neutral-900/20">
+        <div className="max-w-6xl mx-auto px-6">
+          <span className="px-3 py-1 bg-cyan-500/10 text-cyan-400 text-xs font-semibold rounded-full border border-cyan-500/20">
+            Vendor & Sponsor Ecosystem
+          </span>
+          <h1 className="text-4xl md:text-5xl font-black tracking-tight mt-4 mb-3">
+            Open Booth Calls
+          </h1>
+          <p className="text-neutral-400 max-w-2xl">
+            Browse live published events and apply for exhibition booth spaces directly from PostgreSQL.
+          </p>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-6 pt-12 grid grid-cols-1 lg:grid-cols-12 gap-12 relative">
-        {/* Glow effect */}
-        <div className="absolute top-20 left-1/4 w-[600px] h-[600px] bg-cyan-600/5 blur-[150px] rounded-full pointer-events-none" />
-
-        {/* Left Column: Available Booths & Interactive Map */}
-        <div className="lg:col-span-7 space-y-10 relative z-10">
-          <div>
-            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-4 mb-6">
-              <div>
-                <h2 className="text-2xl font-bold text-white">Available Booth Spaces</h2>
-                <p className="text-neutral-400 text-sm mt-1">Apply for a booth at upcoming tech events.</p>
-              </div>
-              <div className="relative">
-                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500" />
-                <input type="text" placeholder="Search events..." className="w-full sm:w-48 bg-neutral-900 border border-white/10 rounded-lg py-2 pl-9 pr-4 text-sm text-white focus:outline-none focus:border-cyan-500 transition-colors" />
-              </div>
+      <main className="max-w-6xl mx-auto px-6 pt-12 grid grid-cols-1 lg:grid-cols-12 gap-12">
+        {/* Left: Available Booths */}
+        <div className="lg:col-span-7 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
+            <h2 className="text-2xl font-bold text-white">
+              Available Booth Spaces
+            </h2>
+            <div className="relative">
+              <Search
+                size={16}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500"
+              />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search events..."
+                className="w-full sm:w-56 bg-neutral-900 border border-white/10 rounded-lg py-2 pl-9 pr-4 text-sm text-white focus:outline-none focus:border-cyan-500"
+              />
             </div>
+          </div>
 
-            <div className="space-y-4">
-              {[
-                { name: "Premium Corner Booth (A1)", event: "Global Tech Summit 2026", price: "$2,500", status: "AVAILABLE" },
-                { name: "Standard Inline Booth (B4)", event: "Future of AI Conference", price: "$1,200", status: "PENDING" },
-                { name: "Main Hall Feature Booth (M1)", event: "Web3 Developers Meetup", price: "$5,000", status: "AVAILABLE" },
-              ].map((booth, i) => (
-                <div key={i} className="group bg-neutral-900/60 backdrop-blur-sm border border-white/5 hover:border-white/20 hover:bg-neutral-900 transition-all rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg">
-                  <div className="flex items-start gap-4">
-                    <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-indigo-500/20 to-cyan-500/20 border border-white/10 flex items-center justify-center flex-shrink-0">
-                      <Store size={20} className={booth.status === 'AVAILABLE' ? 'text-cyan-400' : 'text-amber-400'} />
-                    </div>
+          {loading ? (
+            <div className="flex justify-center py-20">
+              <Loader2 className="animate-spin text-cyan-500" size={40} />
+            </div>
+          ) : filteredEvents.length === 0 ? (
+            <div className="bg-neutral-900/50 border border-white/5 rounded-3xl p-12 text-center text-neutral-400">
+              No open vendor events found.
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {filteredEvents.map((ev) => (
+                <div
+                  key={ev.id}
+                  className="bg-neutral-900/60 border border-white/5 rounded-3xl p-6 space-y-4"
+                >
+                  <div className="flex flex-wrap justify-between items-start gap-2 border-b border-white/5 pb-4">
                     <div>
-                      <h3 className="font-semibold text-lg text-white group-hover:text-cyan-400 transition-colors">{booth.name}</h3>
-                      <p className="text-sm text-neutral-400">{booth.event}</p>
-                    </div>
-                  </div>
-                  
-                  <div className="flex items-center justify-between sm:justify-end gap-6 w-full sm:w-auto">
-                    <div className="text-left sm:text-right">
-                      <div className="font-bold text-white text-lg">{booth.price}</div>
-                      <div className={`text-xs font-bold tracking-wider ${booth.status === 'AVAILABLE' ? 'text-emerald-400' : 'text-amber-400'}`}>
-                        {booth.status}
+                      <h3 className="text-xl font-bold text-white">
+                        {ev.title}
+                      </h3>
+                      <div className="flex flex-wrap gap-4 text-xs text-neutral-400 mt-1">
+                        <span className="flex items-center gap-1">
+                          <Calendar size={13} />{' '}
+                          {new Date(ev.startDatetime).toLocaleDateString()}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <MapPin size={13} /> {ev.venueName || 'Online'}
+                        </span>
                       </div>
                     </div>
-                    {booth.status === 'AVAILABLE' ? (
-                      <button className="bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 px-5 py-2.5 rounded-xl text-sm font-semibold transition-colors">
-                        Apply
-                      </button>
-                    ) : (
-                      <button disabled className="bg-white/5 text-neutral-500 px-5 py-2.5 rounded-xl text-sm font-semibold cursor-not-allowed">
-                        Waitlist
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedEventId(ev.id);
+                        setSelectedBoothId('');
+                      }}
+                      className="text-xs font-bold text-cyan-400 hover:underline"
+                    >
+                      Apply for Event
+                    </button>
                   </div>
+
+                  {ev.booths.length === 0 ? (
+                    <p className="text-xs text-neutral-500">
+                      Open general vendor application (booths assigned upon approval).
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {ev.booths.map((booth) => (
+                        <div
+                          key={booth.id}
+                          className="p-4 rounded-2xl bg-neutral-950/60 border border-white/5 flex items-center justify-between gap-4"
+                        >
+                          <div className="flex items-center gap-3">
+                            <Store
+                              size={18}
+                              className={
+                                booth.isAssigned
+                                  ? 'text-neutral-600'
+                                  : 'text-cyan-400'
+                              }
+                            />
+                            <div>
+                              <div className="font-bold text-sm text-white">
+                                {booth.name}
+                              </div>
+                              {booth.description && (
+                                <div className="text-xs text-neutral-500">
+                                  {booth.description}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-4">
+                            <div className="text-right">
+                              <div className="font-bold text-white text-sm">
+                                ${booth.rentalFee.toLocaleString()}
+                              </div>
+                              <div
+                                className={`text-[10px] font-black uppercase ${
+                                  booth.isAssigned
+                                    ? 'text-neutral-500'
+                                    : 'text-emerald-400'
+                                }`}
+                              >
+                                {booth.isAssigned ? 'ASSIGNED' : 'AVAILABLE'}
+                              </div>
+                            </div>
+                            {!booth.isAssigned && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedEventId(ev.id);
+                                  setSelectedBoothId(booth.id);
+                                }}
+                                className="px-3.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-400 border border-cyan-500/30 text-xs font-bold"
+                              >
+                                Select
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
-          </div>
-
-          {/* Interactive Map Placeholder */}
-          <div className="bg-neutral-900/60 backdrop-blur-sm border border-white/5 rounded-3xl p-8 relative overflow-hidden shadow-xl">
-            <h3 className="text-lg font-semibold mb-6 text-white">Interactive Venue Map</h3>
-            <div className="aspect-video bg-black/50 rounded-2xl border border-white/10 flex flex-col items-center justify-center relative group cursor-pointer hover:border-cyan-500/30 transition-colors">
-              <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-[0.03]"></div>
-              <MapPin size={32} className="text-neutral-600 mb-2 group-hover:text-cyan-500 transition-colors" />
-              <p className="text-neutral-500 font-medium text-sm group-hover:text-neutral-400 transition-colors">Select an event to view the interactive floor plan</p>
-            </div>
-          </div>
+          )}
         </div>
 
-        {/* Right Column: Application Form */}
-        <div className="lg:col-span-5 relative z-10">
+        {/* Right: Application Form */}
+        <div className="lg:col-span-5">
           <div className="bg-neutral-900/80 backdrop-blur-xl border border-white/10 rounded-3xl p-8 sticky top-24 shadow-2xl">
-            <div className="mb-8">
-              <h2 className="text-2xl font-bold mb-2 text-white">Booth Application</h2>
-              <p className="text-sm text-neutral-400">Secure your spot. Our team will review your application within 48 hours.</p>
-            </div>
+            <h2 className="text-2xl font-bold mb-2 text-white">
+              Booth Application
+            </h2>
+            <p className="text-sm text-neutral-400 mb-6">
+              Submit your business application for organizer review.
+            </p>
 
-            <form className="space-y-6">
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-neutral-300">Selected Event</label>
-                <select className="w-full bg-neutral-950 border border-white/10 rounded-xl px-4 py-3.5 text-white focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 appearance-none transition-all">
-                  <option>Global Tech Summit 2026</option>
-                  <option>Future of AI Conference</option>
-                  <option>Web3 Developers Meetup</option>
+            <form onSubmit={handleApply} className="space-y-5">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold uppercase tracking-widest text-neutral-400">
+                  Selected Event
+                </label>
+                <select
+                  required
+                  value={selectedEventId}
+                  onChange={(e) => {
+                    setSelectedEventId(e.target.value);
+                    setSelectedBoothId('');
+                  }}
+                  className="w-full bg-neutral-950 border border-white/10 rounded-xl px-4 py-3 text-sm text-white"
+                >
+                  {events.map((ev) => (
+                    <option key={ev.id} value={ev.id}>
+                      {ev.title}
+                    </option>
+                  ))}
                 </select>
               </div>
 
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-neutral-300">Preferred Booth Size</label>
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="flex items-center gap-2 p-3.5 border border-cyan-500/50 bg-cyan-500/10 rounded-xl cursor-pointer shadow-[0_0_15px_rgba(6,182,212,0.1)]">
-                    <input type="radio" name="size" defaultChecked className="accent-cyan-500 w-4 h-4" />
-                    <span className="text-sm font-medium text-white">10x10 Standard</span>
-                  </label>
-                  <label className="flex items-center gap-2 p-3.5 border border-white/10 bg-neutral-950 rounded-xl cursor-pointer hover:border-white/30 transition-colors">
-                    <input type="radio" name="size" className="accent-cyan-500 w-4 h-4" />
-                    <span className="text-sm font-medium text-white">20x20 Premium</span>
-                  </label>
-                </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold uppercase tracking-widest text-neutral-400">
+                  Business / Brand Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={businessName}
+                  onChange={(e) => setBusinessName(e.target.value)}
+                  placeholder="NXT Innovations"
+                  className="w-full bg-neutral-950 border border-white/10 rounded-xl px-4 py-3 text-sm text-white"
+                />
               </div>
 
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-neutral-300">What will you showcase?</label>
-                <textarea 
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold uppercase tracking-widest text-neutral-400">
+                  Category
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  placeholder="Hardware / SaaS / Food"
+                  className="w-full bg-neutral-950 border border-white/10 rounded-xl px-4 py-3 text-sm text-white"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold uppercase tracking-widest text-neutral-400">
+                  Showcase & Booth Requirements
+                </label>
+                <textarea
                   rows={4}
-                  placeholder="Describe your products, services, or hardware..."
-                  className="w-full bg-neutral-950 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-neutral-600 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 resize-none transition-all"
+                  value={requirements}
+                  onChange={(e) => setRequirements(e.target.value)}
+                  placeholder="Describe your products, power/WiFi needs, or preferred booth..."
+                  className="w-full bg-neutral-950 border border-white/10 rounded-xl px-4 py-3 text-sm text-white resize-none"
                 />
               </div>
 
               <div className="bg-cyan-500/10 border border-cyan-500/20 rounded-xl p-4 flex gap-3 items-start">
-                <CheckCircle2 size={18} className="text-cyan-400 flex-shrink-0 mt-0.5" />
-                <p className="text-xs text-cyan-100/70 leading-relaxed font-medium">
-                  By submitting, you agree to the Vendor Terms of Service. Payment is only required after your application is approved.
+                <CheckCircle2
+                  size={18}
+                  className="text-cyan-400 shrink-0 mt-0.5"
+                />
+                <p className="text-xs text-cyan-100/75 leading-relaxed">
+                  Applications are reviewed by the Event Organizer. You&apos;ll receive status updates in your Vendor Hub and via email.
                 </p>
               </div>
 
-              <button type="button" className="w-full bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white py-4 rounded-xl font-bold shadow-lg shadow-cyan-500/25 flex items-center justify-center gap-2 transition-all hover:-translate-y-0.5 mt-2">
-                Submit Application <ChevronRight size={18} />
+              <button
+                type="submit"
+                disabled={submitting || !selectedEventId}
+                className="w-full bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white py-4 rounded-xl font-bold flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {submitting ? (
+                  <Loader2 className="animate-spin" size={18} />
+                ) : (
+                  <>
+                    Submit Application <ChevronRight size={18} />
+                  </>
+                )}
               </button>
             </form>
           </div>
         </div>
-
       </main>
     </div>
   );

@@ -1,11 +1,21 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { EmailService } from '../email/email.service';
+import { Role } from '@prisma/client';
 
 @Injectable()
 export class NotificationService {
   private readonly logger = new Logger(NotificationService.name);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private emailService: EmailService,
+  ) {}
 
   async sendBookingConfirmation(orderId: string) {
     const order = await this.prisma.order.findUnique({
@@ -13,7 +23,6 @@ export class NotificationService {
       include: {
         attendee: true,
         event: true,
-        items: { include: { ticketTier: true } },
       },
     });
 
@@ -22,39 +31,17 @@ export class NotificationService {
       return false;
     }
 
-    this.logger.log(`[EMAIL OUTBOX] To: ${order.attendee.email}`);
-    this.logger.log(
-      `[EMAIL SUBJECT] Your Tickets for ${order.event.title} are confirmed!`,
+    return this.emailService.sendEmail(
+      order.attendee.email,
+      `Your Tickets for ${order.event.title} are confirmed!`,
+      'order_confirmation',
+      { orderId: order.id },
     );
-    this.logger.log(
-      `[EMAIL BODY] Hi ${order.attendee.fullName}, your payment of $${order.totalAmount.toString()} was successful.`,
-    );
-
-    return true;
-  }
-
-  async sendAbandonedCartReminder(orderId: string) {
-    const order = await this.prisma.order.findUnique({
-      where: { id: orderId },
-      include: { attendee: true, event: true },
-    });
-
-    if (!order || order.status !== 'PENDING') return false;
-
-    this.logger.log(`[EMAIL OUTBOX] To: ${order.attendee.email}`);
-    this.logger.log(
-      `[EMAIL SUBJECT] Complete your booking for ${order.event.title}!`,
-    );
-    this.logger.log(
-      `[EMAIL BODY] Your cart will expire soon. Click here to checkout.`,
-    );
-
-    return true;
   }
 
   async sendVendorApplicationStatus(
     vendorId: string,
-    boothName: string,
+    eventName: string,
     status: string,
   ) {
     const vendor = await this.prisma.user.findUnique({
@@ -62,14 +49,67 @@ export class NotificationService {
     });
     if (!vendor) return false;
 
-    this.logger.log(`[EMAIL OUTBOX] To: ${vendor.email}`);
-    this.logger.log(
-      `[EMAIL SUBJECT] Update on your Booth Application: ${boothName}`,
+    return this.emailService.sendEmail(
+      vendor.email,
+      `Vendor Application Update: ${eventName}`,
+      'vendor_status',
+      { eventName, status },
     );
-    this.logger.log(
-      `[EMAIL BODY] Your application status has been updated to: ${status}.`,
+  }
+
+  async broadcastToEventAttendees(
+    actorId: string,
+    actorRole: Role,
+    eventId: string,
+    subject: string,
+    message: string,
+  ) {
+    const event = await this.prisma.event.findUnique({
+      where: { id: eventId },
+    });
+    if (!event) throw new NotFoundException('Event not found');
+    if (actorRole !== Role.SUPER_ADMIN && event.organizerId !== actorId) {
+      throw new ForbiddenException(
+        'You can only broadcast messages for your own events',
+      );
+    }
+
+    const completedOrders = await this.prisma.order.findMany({
+      where: { eventId, status: 'COMPLETED' },
+      include: { attendee: { select: { email: true } } },
+    });
+
+    const emails = Array.from(
+      new Set(completedOrders.map((o) => o.attendee.email)),
     );
 
-    return true;
+    await Promise.all(
+      emails.map((email) =>
+        this.emailService.sendEmail(email, subject, 'event_broadcast', {
+          eventTitle: event.title,
+          message,
+        }),
+      ),
+    );
+
+    await this.prisma.auditLog.create({
+      data: {
+        userId: actorId,
+        action: 'EVENT_BROADCAST_SENT',
+        targetType: 'Event',
+        targetId: eventId,
+        metadata: { recipientCount: emails.length, subject },
+      },
+    });
+
+    return { sentCount: emails.length };
+  }
+
+  async getMyNotifications(userId: string) {
+    return this.prisma.auditLog.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+    });
   }
 }

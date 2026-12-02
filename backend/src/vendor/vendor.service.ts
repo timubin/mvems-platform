@@ -2,108 +2,350 @@ import {
   Injectable,
   BadRequestException,
   NotFoundException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { NotificationService } from '../notification/notification.service';
+import { EventStatus, Prisma, Role, VendorAppStatus } from '@prisma/client';
+import { ApplyVendorDto, CreateBoothDto } from './dto/vendor.dto';
 
-/**
- * Phase 10 - VENDOR & SPONSOR ECOSYSTEM (Module 11)
- */
 @Injectable()
 export class VendorService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private notificationService: NotificationService,
+  ) {}
 
-  /**
-   * VEND-01: Vendor Applications
-   * Vendors apply for specific booth spaces at an event.
-   */
-  async applyForBooth(vendorId: string, boothId: string) {
-    const booth = await this.prisma.booth.findUnique({
-      where: { id: boothId },
+  async getOpenVendorCalls() {
+    const events = await this.prisma.event.findMany({
+      where: {
+        status: { in: [EventStatus.PUBLISHED, EventStatus.LIVE] },
+      },
+      include: {
+        organizer: {
+          select: { fullName: true, businessName: true, isVerified: true },
+        },
+        booths: {
+          orderBy: { name: 'asc' },
+        },
+      },
+      orderBy: { startDatetime: 'asc' },
     });
-    if (!booth) throw new NotFoundException('Booth not found');
-    if (booth.isAssigned)
-      throw new BadRequestException('Booth is already assigned');
 
-    // Create the vendor application
+    return events.map((ev) => ({
+      ...ev,
+      booths: ev.booths.map((b) => ({
+        ...b,
+        rentalFee: Number(b.rentalFee),
+      })),
+    }));
+  }
+
+  async applyForBooth(vendorId: string, dto: ApplyVendorDto) {
+    const event = await this.prisma.event.findUnique({
+      where: { id: dto.eventId },
+    });
+    if (!event) throw new NotFoundException('Event not found');
+
+    const vendorUser = await this.prisma.user.findUnique({
+      where: { id: vendorId },
+      select: { businessName: true, fullName: true },
+    });
+
+    if (dto.boothId) {
+      const booth = await this.prisma.booth.findUnique({
+        where: { id: dto.boothId },
+      });
+      if (!booth || booth.eventId !== dto.eventId) {
+        throw new NotFoundException('Booth not found for this event');
+      }
+      if (booth.isAssigned) {
+        throw new BadRequestException('Booth is already assigned');
+      }
+    }
+
+    const existingApp = await this.prisma.vendorApplication.findFirst({
+      where: {
+        eventId: dto.eventId,
+        vendorId,
+        status: {
+          in: [
+            VendorAppStatus.SUBMITTED,
+            VendorAppStatus.UNDER_REVIEW,
+            VendorAppStatus.APPROVED,
+            VendorAppStatus.BOOTH_ASSIGNED,
+          ],
+        },
+      },
+    });
+    if (existingApp) {
+      throw new BadRequestException(
+        'You already have an active vendor application for this event',
+      );
+    }
+
     const application = await this.prisma.vendorApplication.create({
       data: {
-        eventId: booth.eventId,
+        eventId: dto.eventId,
         vendorId,
-        businessName: 'Vendor Business', // Placeholder
-        category: 'Exhibitor',
-        status: 'SUBMITTED',
+        businessName:
+          dto.businessName?.trim() ||
+          vendorUser?.businessName ||
+          vendorUser?.fullName ||
+          'Vendor Business',
+        category: dto.category?.trim() || 'Exhibitor',
+        boothRequirements: dto.boothRequirements?.trim() || null,
+        status: VendorAppStatus.SUBMITTED,
+      },
+      include: {
+        event: { select: { id: true, title: true, startDatetime: true } },
       },
     });
 
-    // Mark booth as assigned (simplified logic for this schema)
-    await this.prisma.booth.update({
-      where: { id: boothId },
-      data: { isAssigned: true, vendorId },
+    await this.prisma.auditLog.create({
+      data: {
+        userId: vendorId,
+        action: 'VENDOR_APPLICATION_SUBMITTED',
+        targetType: 'VendorApplication',
+        targetId: application.id,
+        metadata: { eventId: dto.eventId, boothId: dto.boothId },
+      },
     });
 
     return application;
   }
 
-  /**
-   * Admin/Organizer action to process (approve or reject) a vendor application
-   */
+  async getMyApplications(vendorId: string) {
+    const [applications, assignedBooths] = await Promise.all([
+      this.prisma.vendorApplication.findMany({
+        where: { vendorId },
+        include: {
+          event: {
+            select: {
+              id: true,
+              title: true,
+              slug: true,
+              startDatetime: true,
+              venueName: true,
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.booth.findMany({
+        where: { vendorId, isAssigned: true },
+        include: {
+          event: {
+            select: {
+              id: true,
+              title: true,
+              startDatetime: true,
+              venueName: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    return {
+      stats: {
+        totalApplications: applications.length,
+        approvedCount: applications.filter(
+          (a) =>
+            a.status === VendorAppStatus.APPROVED ||
+            a.status === VendorAppStatus.BOOTH_ASSIGNED,
+        ).length,
+        activeBooths: assignedBooths.length,
+        pendingCount: applications.filter(
+          (a) =>
+            a.status === VendorAppStatus.SUBMITTED ||
+            a.status === VendorAppStatus.UNDER_REVIEW,
+        ).length,
+      },
+      applications,
+      assignedBooths: assignedBooths.map((b) => ({
+        ...b,
+        rentalFee: Number(b.rentalFee),
+      })),
+    };
+  }
+
+  async getOrganizerApplications(
+    actorId: string,
+    actorRole: Role,
+    eventId?: string,
+  ) {
+    const where: Prisma.VendorApplicationWhereInput = {};
+    if (actorRole !== Role.SUPER_ADMIN) {
+      where.event = { organizerId: actorId };
+    }
+    if (eventId) {
+      where.eventId = eventId;
+    }
+
+    return this.prisma.vendorApplication.findMany({
+      where,
+      include: {
+        event: { select: { id: true, title: true } },
+        vendor: {
+          select: { id: true, fullName: true, email: true, businessName: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   async processApplication(
     applicationId: string,
-    action: 'APPROVED' | 'REJECTED',
+    actorId: string,
+    actorRole: Role,
+    action: 'APPROVED' | 'REJECTED' | 'WAITLISTED',
+    boothId?: string,
   ) {
     const app = await this.prisma.vendorApplication.findUnique({
       where: { id: applicationId },
+      include: { event: true },
     });
     if (!app) throw new NotFoundException('Application not found');
 
-    await this.prisma.vendorApplication.update({
-      where: { id: applicationId },
-      data: { status: action === 'APPROVED' ? 'APPROVED' : 'REJECTED' },
-    });
-
-    if (action === 'REJECTED') {
-      // Logic for rejection (maybe delete the application or just leave it as REJECTED)
-    } else {
-      // In this schema, applications are per-event, not per-booth.
-      // Typically, an admin would assign a specific booth after approving.
+    if (actorRole !== Role.SUPER_ADMIN && app.event.organizerId !== actorId) {
+      throw new ForbiddenException(
+        'You can only review vendor applications for your own events',
+      );
     }
 
-    // Note: Here we would trigger NOTIF-04 to send an email to the vendor
+    let nextStatus: VendorAppStatus = VendorAppStatus[action];
 
-    return { success: true, status: action };
+    if (action === 'APPROVED' && boothId) {
+      const booth = await this.prisma.booth.findUnique({
+        where: { id: boothId },
+      });
+      if (!booth || booth.eventId !== app.eventId) {
+        throw new BadRequestException('Invalid booth for this event');
+      }
+      if (booth.isAssigned && booth.vendorId !== app.vendorId) {
+        throw new BadRequestException(
+          'Booth is already assigned to another vendor',
+        );
+      }
+
+      await this.prisma.booth.update({
+        where: { id: boothId },
+        data: { isAssigned: true, vendorId: app.vendorId },
+      });
+      nextStatus = VendorAppStatus.BOOTH_ASSIGNED;
+    }
+
+    const updated = await this.prisma.vendorApplication.update({
+      where: { id: applicationId },
+      data: { status: nextStatus },
+    });
+
+    await this.notificationService.sendVendorApplicationStatus(
+      app.vendorId,
+      app.event.title,
+      nextStatus,
+    );
+
+    await this.prisma.auditLog.create({
+      data: {
+        userId: actorId,
+        action: 'VENDOR_APPLICATION_PROCESSED',
+        targetType: 'VendorApplication',
+        targetId: applicationId,
+        metadata: { status: nextStatus, boothId },
+      },
+    });
+
+    return updated;
   }
 
-  /**
-   * VEND-02: Interactive Maps Data
-   * Fetch all booths for a specific event to render a visual map showing Available/Sold spaces.
-   */
-  async getVenueMapBooths(eventId: string) {
-    return this.prisma.booth.findMany({
-      where: { eventId },
+  async createBooth(actorId: string, actorRole: Role, dto: CreateBoothDto) {
+    const event = await this.prisma.event.findUnique({
+      where: { id: dto.eventId },
+    });
+    if (!event) throw new NotFoundException('Event not found');
+    if (actorRole !== Role.SUPER_ADMIN && event.organizerId !== actorId) {
+      throw new ForbiddenException(
+        'You can only add booths to your own events',
+      );
+    }
+
+    const booth = await this.prisma.booth.create({
+      data: {
+        eventId: dto.eventId,
+        name: dto.name.trim(),
+        description: dto.description?.trim() || null,
+        rentalFee: dto.rentalFee ?? 0,
+      },
+    });
+
+    return { ...booth, rentalFee: Number(booth.rentalFee) };
+  }
+
+  async getOrganizerBooths(actorId: string, actorRole: Role, eventId?: string) {
+    const where: Prisma.BoothWhereInput = {};
+    if (actorRole !== Role.SUPER_ADMIN) {
+      where.event = { organizerId: actorId };
+    }
+    if (eventId) {
+      where.eventId = eventId;
+    }
+
+    const booths = await this.prisma.booth.findMany({
+      where,
       include: {
+        event: { select: { id: true, title: true } },
         vendor: {
-          select: { businessName: true },
+          select: { id: true, fullName: true, businessName: true, email: true },
         },
       },
       orderBy: { name: 'asc' },
     });
+
+    return booths.map((b) => ({
+      ...b,
+      rentalFee: Number(b.rentalFee),
+    }));
   }
 
-  /**
-   * VEND-03: Lead Retrieval
-   * Vendor scans an attendee's QR code (User ID) to collect their information as a lead.
-   */
+  async getVenueMapBooths(eventId: string) {
+    const booths = await this.prisma.booth.findMany({
+      where: { eventId },
+      include: {
+        vendor: {
+          select: { businessName: true, fullName: true },
+        },
+      },
+      orderBy: { name: 'asc' },
+    });
+
+    return booths.map((b) => ({
+      ...b,
+      rentalFee: Number(b.rentalFee),
+    }));
+  }
+
   async collectLead(vendorId: string, scannedAttendeeId: string) {
     const attendee = await this.prisma.user.findUnique({
       where: { id: scannedAttendeeId },
       select: { id: true, fullName: true, email: true, phone: true },
     });
 
-    if (!attendee)
+    if (!attendee) {
       throw new NotFoundException('Invalid QR code / Attendee not found');
+    }
 
-    // In a full implementation, we would save this to a `Lead` table
-    // For now, returning the attendee's data simulating a successful scan
+    await this.prisma.auditLog.create({
+      data: {
+        userId: vendorId,
+        action: 'VENDOR_LEAD_COLLECTED',
+        targetType: 'User',
+        targetId: attendee.id,
+        metadata: { attendeeEmail: attendee.email },
+      },
+    });
+
     return {
       message: 'Lead collected successfully',
       lead: attendee,

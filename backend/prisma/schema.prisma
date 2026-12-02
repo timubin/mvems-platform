@@ -103,6 +103,7 @@ model User {
   avatarUrl    String?
   role         Role    @default(ATTENDEE)
   isVerified   Boolean @default(false)
+  isActive     Boolean @default(true)
 
   // Phase 3: MFA & Auth
   mfaEnabled Boolean @default(false)
@@ -116,14 +117,16 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  events        Event[]                @relation("OrganizerEvents")
-  orders        Order[]
-  seats         Seat[]                 @relation("BookedSeats")
-  reviews       Review[]
-  vendorApps    VendorApplication[]
-  booths        Booth[]
-  savedSessions EventSession[]         @relation("AttendeeSchedule")
-  subscription  OrganizerSubscription?
+  events           Event[]                @relation("OrganizerEvents")
+  staffAssignments EventStaff[]
+  orders           Order[]
+  seats            Seat[]                 @relation("BookedSeats")
+  reviews          Review[]
+  vendorApps       VendorApplication[]
+  booths           Booth[]
+  savedSessions    EventSession[]         @relation("AttendeeSchedule")
+  subscription     OrganizerSubscription?
+  auditLogs        AuditLog[]
 }
 
 model Event {
@@ -132,6 +135,8 @@ model Event {
   title         String
   slug          String      @unique
   description   String?
+  category      String?     @default("General")
+  coverImage    String?
   type          String      @default("PUBLIC")
   format        EventFormat @default(PHYSICAL)
   status        EventStatus @default(DRAFT)
@@ -144,6 +149,7 @@ model Event {
   updatedAt     DateTime    @updatedAt
 
   organizer User         @relation("OrganizerEvents", fields: [organizerId], references: [id])
+  staff     EventStaff[]
   tickets   TicketTier[]
   orders    Order[]
   seats     Seat[]
@@ -161,6 +167,35 @@ model Event {
   @@index([slug])
 }
 
+model EventStaff {
+  id          String   @id @default(uuid())
+  eventId     String
+  userId      String
+  permissions Json?
+  assignedAt  DateTime @default(now())
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([userId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  action     String
+  targetType String?
+  targetId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([action])
+}
+
 // -------------------------------------
 // Ticketing & Orders (Phase 1 & 2)
 // -------------------------------------
@@ -169,6 +204,7 @@ model TicketTier {
   id             String     @id @default(uuid())
   eventId        String
   name           String
+  description    String?
   price          Decimal    @default(0.0)
   currency       String     @default("USD")
   capacity       Int
@@ -178,10 +214,14 @@ model TicketTier {
   saleEnd        DateTime
   earlyBirdPrice Decimal?
   earlyBirdUntil DateTime?
+  minPerOrder    Int        @default(1)
+  maxPerOrder    Int        @default(10)
+  isHidden       Boolean    @default(false)
 
-  event      Event       @relation(fields: [eventId], references: [id])
-  orderItems OrderItem[]
-  seats      Seat[]
+  event         Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  orderItems    OrderItem[]
+  seats         Seat[]
+  issuedTickets IssuedTicket[]
 }
 
 model Coupon {
@@ -202,25 +242,31 @@ model Coupon {
 }
 
 model Order {
-  id             String      @id @default(uuid())
-  attendeeId     String
-  eventId        String
-  couponId       String?
-  status         OrderStatus @default(PENDING)
-  subtotal       Decimal     @default(0.0)
-  discountAmount Decimal     @default(0.0)
-  taxAmount      Decimal     @default(0.0)
-  serviceFee     Decimal     @default(0.0)
-  totalAmount    Decimal     @default(0.0)
-  currency       String      @default("USD")
-  createdAt      DateTime    @default(now())
-  expiresAt      DateTime
+  id              String      @id @default(uuid())
+  attendeeId      String
+  eventId         String
+  couponId        String?
+  status          OrderStatus @default(PENDING)
+  subtotal        Decimal     @default(0.0)
+  discountAmount  Decimal     @default(0.0)
+  taxAmount       Decimal     @default(0.0)
+  serviceFee      Decimal     @default(0.0)
+  totalAmount     Decimal     @default(0.0)
+  refundedAmount  Decimal     @default(0.0)
+  currency        String      @default("USD")
+  paymentProvider String?
+  paymentRef      String?
+  paidAt          DateTime?
+  createdAt       DateTime    @default(now())
+  expiresAt       DateTime
 
-  attendee User        @relation(fields: [attendeeId], references: [id])
-  event    Event       @relation(fields: [eventId], references: [id])
-  coupon   Coupon?     @relation(fields: [couponId], references: [id])
-  items    OrderItem[]
-  seats    Seat[]
+  attendee      User                 @relation(fields: [attendeeId], references: [id])
+  event         Event                @relation(fields: [eventId], references: [id])
+  coupon        Coupon?              @relation(fields: [couponId], references: [id])
+  items         OrderItem[]
+  seats         Seat[]
+  issuedTickets IssuedTicket[]
+  transactions  PaymentTransaction[]
 
   @@index([attendeeId])
   @@index([eventId])
@@ -234,8 +280,47 @@ model OrderItem {
   quantity  Int     @default(1)
   unitPrice Decimal @default(0.0)
 
-  order      Order      @relation(fields: [orderId], references: [id])
+  order      Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
   ticketTier TicketTier @relation(fields: [tierId], references: [id])
+}
+
+model IssuedTicket {
+  id            String    @id @default(uuid())
+  orderId       String
+  tierId        String
+  eventId       String
+  attendeeId    String
+  ticketCode    String    @unique
+  qrSignature   String
+  isCheckedIn   Boolean   @default(false)
+  checkedInAt   DateTime?
+  checkedInById String?
+  createdAt     DateTime  @default(now())
+
+  order      Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  ticketTier TicketTier @relation(fields: [tierId], references: [id])
+
+  @@index([orderId])
+  @@index([eventId])
+  @@index([attendeeId])
+}
+
+model PaymentTransaction {
+  id             String   @id @default(uuid())
+  orderId        String
+  provider       String
+  providerRef    String?  @unique
+  amount         Decimal
+  currency       String   @default("USD")
+  status         String
+  refundedAmount Decimal  @default(0.0)
+  rawPayload     Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
 }
 
 model Seat {

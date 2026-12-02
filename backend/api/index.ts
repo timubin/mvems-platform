@@ -1,7 +1,11 @@
+import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
+import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from '../src/app.module';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import express, { Express, Request, Response } from 'express';
+import helmet from 'helmet';
+import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
 
 const server = express();
 let bootstrapPromise: Promise<void> | null = null;
@@ -10,13 +14,23 @@ const createNestServer = async (expressInstance: Express) => {
   const app = await NestFactory.create(
     AppModule,
     new ExpressAdapter(expressInstance),
+    { rawBody: true },
   );
+  app.useGlobalFilters(new AllExceptionsFilter());
+  app.use(helmet());
   app.enableCors({
     origin:
       process.env.CORS_ORIGIN?.split(',').map((origin) => origin.trim()) ||
       true,
     credentials: true,
   });
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  );
   await app.init();
 };
 

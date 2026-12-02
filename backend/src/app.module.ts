@@ -13,6 +13,8 @@ import { VendorModule } from './vendor/vendor.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { PrismaModule } from './prisma.module';
 import { EmailModule } from './email/email.module';
+import { RealtimeModule } from './realtime/realtime.module';
+import { SeatModule } from './seat/seat.module';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 
@@ -26,10 +28,12 @@ import { APP_GUARD } from '@nestjs/core';
     ]),
     PrismaModule,
     EmailModule,
+    RealtimeModule,
     AuthModule,
     UsersModule,
     EventModule,
     TicketModule,
+    SeatModule,
     OrderModule,
     PaymentModule,
     NotificationModule,

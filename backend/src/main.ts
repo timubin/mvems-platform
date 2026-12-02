@@ -12,11 +12,13 @@ async function bootstrap() {
   const requiredEnv = ['DATABASE_URL', 'JWT_SECRET'];
   const missingEnv = requiredEnv.filter((env) => !process.env[env]);
   if (missingEnv.length > 0) {
-    logger.error(`Missing required environment variables: ${missingEnv.join(', ')}`);
+    logger.error(
+      `Missing required environment variables: ${missingEnv.join(', ')}`,
+    );
     process.exit(1);
   }
 
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
 
   // Error Handling
   app.useGlobalFilters(new AllExceptionsFilter());
@@ -43,7 +45,7 @@ async function bootstrap() {
 
   const port = process.env.PORT || 3001;
   await app.listen(port);
-  
+
   logger.log(`Application is running on: http://localhost:${port}`);
 }
 bootstrap();

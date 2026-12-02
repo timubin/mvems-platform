@@ -35,7 +35,7 @@ export class BillingService {
     });
 
     if (!sub || sub.status !== SubStatus.ACTIVE) return { active: false };
-    
+
     const now = new Date();
     if (sub.currentPeriodEnd < now) {
       await this.prisma.organizerSubscription.update({
