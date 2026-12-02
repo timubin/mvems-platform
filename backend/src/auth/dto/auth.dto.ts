@@ -64,3 +64,25 @@ export class RefreshTokenDto {
   @IsString()
   refreshToken?: string;
 }
+
+export class ForgotPasswordDto {
+  @IsEmail()
+  email: string;
+}
+
+export class ResetPasswordDto {
+  @IsString()
+  @IsNotEmpty()
+  token: string;
+
+  @IsString()
+  @MinLength(8, { message: 'Password must be at least 8 characters long' })
+  @MaxLength(72)
+  newPassword: string;
+}
+
+export class OAuthExchangeDto {
+  @IsString()
+  @IsNotEmpty()
+  code: string;
+}

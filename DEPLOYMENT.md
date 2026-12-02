@@ -28,9 +28,12 @@ docker-compose up --build
   - `JWT_SECRET`: secure random string
   - `JWT_REFRESH_SECRET`: secure random string
   - `CORS_ORIGIN`: your Vercel URL (e.g. `https://mvems-platform.vercel.app`)
+  - `FRONTEND_URL`: your frontend base URL (e.g. `https://mvems-platform.vercel.app`)
+  - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (optional; callback: `https://<domain>/_/backend/auth/oauth/google/callback`)
+  - `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` (optional; callback: `https://<domain>/_/backend/auth/oauth/github/callback`)
   - `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` (optional for Stripe payments)
   - `SSLCOMMERZ_STORE_ID` / `SSLCOMMERZ_STORE_PASSWD` / `SSLCOMMERZ_SANDBOX` (optional for BD payments)
-  - `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` (optional for email notifications)
+  - `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` (optional for password reset & notification emails)
 - **Frontend:**
   - `NEXT_PUBLIC_API_URL`: optional in multi-service mode (defaults to `/_/backend`)
   - `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`: optional for Stripe Elements checkout

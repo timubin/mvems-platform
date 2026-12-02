@@ -64,6 +64,8 @@ export class EmailService {
       vendor_status:
         '<h1>Vendor Application Update</h1><p>Your booth application for <strong>{{eventName}}</strong> has been updated to: <strong>{{status}}</strong>.</p>',
       event_broadcast: '<h2>{{eventTitle}}</h2><p>{{message}}</p>',
+      password_reset:
+        '<h1>Reset Your MVEMS Password</h1><p>Click the link below to set a new password (expires in 15 minutes):</p><p><a href="{{resetUrl}}">{{resetUrl}}</a></p><p>If you did not request this, you can safely ignore this email.</p>',
     };
 
     const source = templates[name] || '<p>{{message}}</p>';

@@ -13,6 +13,7 @@ describe('AuthService', () => {
     user: {
       findUnique: jest.fn(),
       create: jest.fn(),
+      update: jest.fn(),
     },
     auditLog: {
       create: jest.fn(),
@@ -114,5 +115,24 @@ describe('AuthService', () => {
     expect(result.userId).toBe('user-1');
     expect(result.user.role).toBe(Role.ATTENDEE);
     expect(mockPrisma.auditLog.create).toHaveBeenCalled();
+  });
+
+  it('should generate password reset token and return generic safe response', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      id: 'user-2',
+      email: 'reset@test.com',
+      isActive: true,
+    });
+
+    const result = await service.forgotPassword('reset@test.com');
+    expect(result.message).toContain('password reset link');
+    expect(mockPrisma.auditLog.create).toHaveBeenCalled();
+  });
+
+  it('should report OAuth provider configuration flags cleanly', () => {
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GITHUB_CLIENT_ID;
+    const providers = service.getOAuthProviders();
+    expect(providers).toEqual({ google: false, github: false });
   });
 });

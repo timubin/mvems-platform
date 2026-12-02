@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Mail, Lock, ArrowRight, Loader2, Shield } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AxiosError } from 'axios';
+import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
+import apiClient from '@/lib/api-client';
 
 const TEST_ACCOUNTS = [
   { label: 'Super Admin', email: 'admin@mvems.com', pass: 'Admin@123' },
@@ -20,8 +22,40 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [oauthProviders, setOauthProviders] = useState<{
+    google: boolean;
+    github: boolean;
+  }>({ google: false, github: false });
   const router = useRouter();
   const { login } = useAuth();
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get<{ google: boolean; github: boolean }>('/auth/providers')
+      .then((res) => {
+        if (active && res.data) {
+          setOauthProviders(res.data);
+        }
+      })
+      .catch(() => {
+        // OAuth provider check optional
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleOAuthLogin = (provider: 'google' | 'github') => {
+    if (!oauthProviders[provider]) {
+      toast.error(
+        `${provider === 'google' ? 'Google' : 'GitHub'} OAuth is not configured on the server yet.`,
+      );
+      return;
+    }
+    const baseUrl = (apiClient.defaults.baseURL || '').replace(/\/+$/, '');
+    window.location.href = `${baseUrl}/auth/oauth/${provider}`;
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,6 +133,12 @@ export default function LoginPage() {
                   <label className="text-sm font-medium text-neutral-300">
                     Password
                   </label>
+                  <Link
+                    href="/forgot-password"
+                    className="text-xs text-indigo-400 hover:text-indigo-300 font-medium transition-colors"
+                  >
+                    Forgot password?
+                  </Link>
                 </div>
                 <div className="relative group">
                   <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-neutral-500 group-focus-within:text-indigo-400 transition-colors">
@@ -125,6 +165,46 @@ export default function LoginPage() {
               {!loading && <ArrowRight size={18} />}
             </button>
           </form>
+
+          {/* OAuth Providers */}
+          <div className="mt-7 flex items-center gap-4">
+            <div className="flex-1 h-px bg-white/5" />
+            <span className="text-[10px] text-neutral-500 font-bold tracking-widest uppercase">
+              Or continue with
+            </span>
+            <div className="flex-1 h-px bg-white/5" />
+          </div>
+
+          <div className="mt-4 flex gap-3">
+            <button
+              type="button"
+              onClick={() => handleOAuthLogin('google')}
+              className={`flex-1 border py-2.5 rounded-xl text-sm font-medium transition-colors flex items-center justify-center gap-2 ${
+                oauthProviders.google
+                  ? 'bg-white/5 hover:bg-white/10 border-white/15 text-white'
+                  : 'bg-white/[0.02] border-white/5 text-neutral-500 hover:text-neutral-300'
+              }`}
+            >
+              Google
+              {!oauthProviders.google && (
+                <span className="text-[10px] text-neutral-600">(Setup)</span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleOAuthLogin('github')}
+              className={`flex-1 border py-2.5 rounded-xl text-sm font-medium transition-colors flex items-center justify-center gap-2 ${
+                oauthProviders.github
+                  ? 'bg-white/5 hover:bg-white/10 border-white/15 text-white'
+                  : 'bg-white/[0.02] border-white/5 text-neutral-500 hover:text-neutral-300'
+              }`}
+            >
+              GitHub
+              {!oauthProviders.github && (
+                <span className="text-[10px] text-neutral-600">(Setup)</span>
+              )}
+            </button>
+          </div>
 
           {/* Quick-fill for seeded database roles (still authenticates via real backend API) */}
           <div className="mt-7 pt-6 border-t border-white/5">
