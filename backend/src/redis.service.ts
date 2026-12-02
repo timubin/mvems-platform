@@ -40,6 +40,12 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     return !!this.client;
   }
 
+  async ping(): Promise<boolean> {
+    if (!this.client) return false;
+    const pong = await this.client.ping();
+    return pong === 'PONG';
+  }
+
   async set(key: string, value: any, ttl?: number) {
     if (!this.client) return;
     const val = typeof value === 'string' ? value : JSON.stringify(value);

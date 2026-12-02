@@ -112,6 +112,11 @@ export class VendorController {
     );
   }
 
+  @Get('booths/:id')
+  async getBoothById(@Param('id') id: string) {
+    return this.vendorService.getBoothById(id);
+  }
+
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Roles(Role.VENDOR, Role.SUPER_ADMIN)
   @Post('lead')

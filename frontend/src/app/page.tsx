@@ -9,46 +9,47 @@ import {
   Globe, 
   BarChart3, 
   ArrowRight, 
-  Play,
   Calendar,
   MapPin,
-  Star,
+  Ticket as TicketIcon,
   Loader2
 } from 'lucide-react';
 import Link from 'next/link';
 import apiClient from '@/lib/api-client';
-import { getDemoEvents } from '@/lib/demo-data';
 
 interface Event {
   id: string;
   title: string;
   slug: string;
+  category?: string;
+  coverImage?: string | null;
   startDatetime: string;
   venueName: string;
-  tickets: { price: number }[];
-  organizer: { fullName: string };
+  tickets?: { price: number | string }[];
+  ticketTiers?: { price: number | string }[];
+  organizer?: { fullName: string; businessName?: string | null };
 }
 
 export default function LandingPage() {
   const [events, setEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
 
   useEffect(() => {
     const fetchEvents = async () => {
       try {
-        const response = await apiClient.get<Event[]>('/events');
+        const response = await apiClient.get<Event[] | { data: Event[] }>('/events');
         if (Array.isArray(response.data)) {
-          setEvents((response.data.length > 0 ? response.data : getDemoEvents()).slice(0, 3));
-        } else if (response.data && (response.data as any).data) {
-          // Handle object wrapped data if needed
-          const data = (response.data as any).data;
-          setEvents((data.length > 0 ? data : getDemoEvents()).slice(0, 3));
+          setEvents(response.data.slice(0, 3));
+        } else if (response.data && Array.isArray(response.data.data)) {
+          setEvents(response.data.data.slice(0, 3));
         } else {
-          setEvents(getDemoEvents().slice(0, 3));
+          setEvents([]);
         }
       } catch (error) {
         console.error('Failed to fetch events:', error);
-        setEvents(getDemoEvents().slice(0, 3));
+        setFetchError(true);
+        setEvents([]);
       } finally {
         setLoading(false);
       }
@@ -112,9 +113,9 @@ export default function LandingPage() {
             <Link href="/events" className="w-full sm:w-auto px-10 py-5 rounded-2xl bg-white text-black font-bold text-lg hover:bg-neutral-200 transition-all flex items-center justify-center gap-2 group">
               Explore Events <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform" />
             </Link>
-            <button className="w-full sm:w-auto px-10 py-5 rounded-2xl bg-neutral-900 border border-white/10 text-white font-bold text-lg hover:bg-neutral-800 transition-all flex items-center justify-center gap-2">
-              <Play size={20} className="fill-white" /> Watch Demo
-            </button>
+            <Link href="/login" className="w-full sm:w-auto px-10 py-5 rounded-2xl bg-neutral-900 border border-white/10 text-white font-bold text-lg hover:bg-neutral-800 transition-all flex items-center justify-center gap-2">
+              Launch Dashboard
+            </Link>
           </div>
         </div>
       </section>
@@ -168,43 +169,55 @@ export default function LandingPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-              {events.length > 0 ? events.map((event) => (
-                <div key={event.id} className="group rounded-[2rem] bg-neutral-900/40 border border-white/5 overflow-hidden hover:border-white/20 transition-all shadow-2xl">
-                  <div className="relative h-64">
-                    <img 
-                      src={`https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=800&q=80`} 
-                      alt={event.title} 
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" 
-                    />
-                    <div className="absolute top-4 left-4 bg-black/60 backdrop-blur-md px-3 py-1 rounded-full text-xs font-bold border border-white/10">
-                      FEATURED
+              {events.length > 0 ? events.map((event) => {
+                const tiers = event.ticketTiers ?? event.tickets ?? [];
+                const minPrice = tiers.length > 0 ? Math.min(...tiers.map((t) => Number(t.price))) : null;
+                return (
+                  <div key={event.id} className="group rounded-[2rem] bg-neutral-900/40 border border-white/5 overflow-hidden hover:border-white/20 transition-all shadow-2xl">
+                    <div className="relative h-64 bg-gradient-to-br from-indigo-900/60 via-neutral-900 to-cyan-900/50">
+                      {event.coverImage && (
+                        <img
+                          src={event.coverImage}
+                          alt={event.title}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                        />
+                      )}
+                      <div className="absolute top-4 left-4 bg-black/60 backdrop-blur-md px-3 py-1 rounded-full text-xs font-bold border border-white/10 uppercase">
+                        {event.category || 'EVENT'}
+                      </div>
+                    </div>
+                    <div className="p-8">
+                      <h3 className="text-2xl font-bold mb-4 line-clamp-1">{event.title}</h3>
+                      <div className="space-y-3 mb-8">
+                        <div className="flex items-center text-neutral-400 text-sm gap-3">
+                          <Calendar size={16} className="text-indigo-400" /> {new Date(event.startDatetime).toLocaleDateString()}
+                        </div>
+                        <div className="flex items-center text-neutral-400 text-sm gap-3">
+                          <MapPin size={16} className="text-cyan-400" /> {event.venueName || 'Online'}
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between pt-6 border-t border-white/5">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <TicketIcon size={16} className="text-indigo-400 shrink-0" />
+                          <span className="font-bold text-sm">
+                            {minPrice === null ? 'TBA' : minPrice === 0 ? 'Free' : `From $${minPrice}`}
+                          </span>
+                          <span className="text-neutral-500 text-xs truncate">
+                            • {event.organizer?.businessName || event.organizer?.fullName || 'Organizer'}
+                          </span>
+                        </div>
+                        <Link href={`/events/${event.slug}`} className="bg-white text-black px-6 py-2 rounded-full font-bold text-sm hover:bg-neutral-200 transition-colors shrink-0">
+                          Details
+                        </Link>
+                      </div>
                     </div>
                   </div>
-                  <div className="p-8">
-                    <h3 className="text-2xl font-bold mb-4 line-clamp-1">{event.title}</h3>
-                    <div className="space-y-3 mb-8">
-                      <div className="flex items-center text-neutral-400 text-sm gap-3">
-                        <Calendar size={16} className="text-indigo-400" /> {new Date(event.startDatetime).toLocaleDateString()}
-                      </div>
-                      <div className="flex items-center text-neutral-400 text-sm gap-3">
-                        <MapPin size={16} className="text-cyan-400" /> {event.venueName || 'Online'}
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between pt-6 border-t border-white/5">
-                      <div className="flex items-center gap-1">
-                        <Star size={16} className="text-amber-400 fill-amber-400" />
-                        <span className="font-bold">4.9</span>
-                        <span className="text-neutral-500 text-sm ml-1">By {event.organizer.fullName}</span>
-                      </div>
-                      <Link href={`/events/${event.slug}`} className="bg-white text-black px-6 py-2 rounded-full font-bold text-sm hover:bg-neutral-200 transition-colors">
-                        Details
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              )) : (
-                <div className="col-span-full text-center py-12 text-neutral-500">
-                   No upcoming events found. Stay tuned!
+                );
+              }) : (
+                <div className="col-span-full text-center py-12 text-neutral-500 border border-white/5 rounded-3xl bg-neutral-900/30">
+                   {fetchError
+                     ? 'Live event catalog is currently unreachable. Please check backend connectivity on /status.'
+                     : 'No upcoming published events found right now.'}
                 </div>
               )}
             </div>
@@ -216,10 +229,11 @@ export default function LandingPage() {
       <footer className="pt-24 pb-12 border-t border-white/5 bg-neutral-950">
         <div className="max-w-7xl mx-auto px-6">
           <div className="pt-12 flex flex-col md:flex-row justify-between items-center gap-6 text-xs text-neutral-600 font-medium">
-            <div>© 2026 MVEMS Platform. Built with passion for organizers.</div>
+            <div>© 2026 MVEMS Platform. Built for organizers, vendors, staff & attendees.</div>
             <div className="flex gap-8">
-              <Link href="#" className="hover:text-white transition-colors">Privacy Policy</Link>
-              <Link href="#" className="hover:text-white transition-colors">Terms of Service</Link>
+              <Link href="/status" className="hover:text-white transition-colors">System Status</Link>
+              <Link href="/docs" className="hover:text-white transition-colors">Documentation</Link>
+              <Link href="/help" className="hover:text-white transition-colors">Help Center</Link>
             </div>
           </div>
         </div>

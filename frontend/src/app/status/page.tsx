@@ -1,13 +1,63 @@
-import React from 'react';
-import { ShieldCheck, Server, Database, Globe, ArrowLeft, Activity } from 'lucide-react';
+"use client";
+
+import React, { useEffect, useState } from 'react';
+import { ShieldCheck, Server, Database, Globe, ArrowLeft, Activity, AlertTriangle, Loader2 } from 'lucide-react';
 import Link from 'next/link';
+import apiClient from '@/lib/api-client';
+
+interface HealthResponse {
+  status: string;
+  database: string;
+  redis: string;
+  timestamp: string;
+}
 
 export default function StatusPage() {
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    const checkHealth = async () => {
+      try {
+        const res = await apiClient.get<HealthResponse>('/health');
+        setHealth(res.data);
+      } catch {
+        setError(true);
+      } finally {
+        setLoading(false);
+      }
+    };
+    checkHealth();
+  }, []);
+
+  const isHealthy = !error && health?.status === 'ok';
+
   const services = [
-    { name: 'Core API', status: 'Operational', icon: Server, color: 'text-emerald-400' },
-    { name: 'Seat Booking Engine', status: 'Operational', icon: Activity, color: 'text-emerald-400' },
-    { name: 'Database', status: 'Operational', icon: Database, color: 'text-emerald-400' },
-    { name: 'Frontend CDN', status: 'Operational', icon: Globe, color: 'text-emerald-400' },
+    {
+      name: 'Core API',
+      status: error ? 'Unreachable' : health?.status === 'ok' ? 'Operational' : 'Degraded',
+      icon: Server,
+      color: error ? 'text-rose-400' : health?.status === 'ok' ? 'text-emerald-400' : 'text-amber-400',
+    },
+    {
+      name: 'Real-Time Seat Locking (Redis)',
+      status: health?.redis === 'connected' ? 'Operational' : error ? 'Unknown' : health?.redis || 'Unknown',
+      icon: Activity,
+      color: health?.redis === 'connected' ? 'text-emerald-400' : 'text-amber-400',
+    },
+    {
+      name: 'PostgreSQL Database',
+      status: health?.database === 'connected' ? 'Operational' : 'Disconnected',
+      icon: Database,
+      color: health?.database === 'connected' ? 'text-emerald-400' : 'text-rose-400',
+    },
+    {
+      name: 'Frontend Web App',
+      status: 'Operational',
+      icon: Globe,
+      color: 'text-emerald-400',
+    },
   ];
 
   return (
@@ -17,12 +67,26 @@ export default function StatusPage() {
       </Link>
 
       <div className="max-w-xl w-full">
-        <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 mb-8 animate-pulse">
-           <ShieldCheck size={40} />
+        <div
+          className={`inline-flex items-center justify-center w-20 h-20 rounded-full border mb-8 ${
+            loading
+              ? 'bg-neutral-900 border-white/10 text-neutral-400'
+              : isHealthy
+              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500'
+              : 'bg-rose-500/10 border-rose-500/20 text-rose-500'
+          }`}
+        >
+          {loading ? <Loader2 className="animate-spin" size={36} /> : isHealthy ? <ShieldCheck size={40} /> : <AlertTriangle size={40} />}
         </div>
-        
-        <h1 className="text-4xl font-black mb-4">All Systems Operational</h1>
-        <p className="text-neutral-500 font-medium mb-16">Verified at {new Date().toLocaleTimeString()} - May 13, 2026</p>
+
+        <h1 className="text-4xl font-black mb-4">
+          {loading ? 'Checking Systems...' : isHealthy ? 'All Systems Operational' : 'Service Degradation Detected'}
+        </h1>
+        <p className="text-neutral-500 font-medium mb-12">
+          {health?.timestamp
+            ? `Checked at ${new Date(health.timestamp).toLocaleString()}`
+            : `Checked at ${new Date().toLocaleString()}`}
+        </p>
 
         <div className="space-y-4 text-left">
           {services.map((s) => (
@@ -36,15 +100,6 @@ export default function StatusPage() {
               <span className={`text-xs font-black uppercase tracking-widest ${s.color}`}>{s.status}</span>
             </div>
           ))}
-        </div>
-
-        <div className="mt-20 p-8 rounded-3xl bg-neutral-900 border border-white/5 space-y-4">
-           <h3 className="font-bold text-white">Subscribe to updates</h3>
-           <p className="text-sm text-neutral-500">Get notified via email when we have service interruptions.</p>
-           <div className="flex gap-2">
-             <input type="email" placeholder="email@example.com" className="flex-1 bg-neutral-950 border border-white/10 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500 transition-all" />
-             <button className="bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-2.5 rounded-xl font-bold text-sm transition-all">Subscribe</button>
-           </div>
         </div>
       </div>
     </div>

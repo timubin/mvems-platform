@@ -326,6 +326,45 @@ export class VendorService {
     }));
   }
 
+  async getBoothById(boothId: string) {
+    const booth = await this.prisma.booth.findUnique({
+      where: { id: boothId },
+      include: {
+        event: {
+          select: {
+            id: true,
+            title: true,
+            slug: true,
+            venueName: true,
+            startDatetime: true,
+            endDatetime: true,
+            organizer: {
+              select: { fullName: true, businessName: true, isVerified: true },
+            },
+          },
+        },
+        vendor: {
+          select: {
+            id: true,
+            fullName: true,
+            businessName: true,
+            email: true,
+            isVerified: true,
+          },
+        },
+      },
+    });
+
+    if (!booth) {
+      throw new NotFoundException('Booth not found');
+    }
+
+    return {
+      ...booth,
+      rentalFee: Number(booth.rentalFee),
+    };
+  }
+
   async collectLead(vendorId: string, scannedAttendeeId: string) {
     const attendee = await this.prisma.user.findUnique({
       where: { id: scannedAttendeeId },
